@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { api } from "../api.js";
 import { useLang, LangToggle } from "../i18n.jsx";
+import Agreement, { AGREEMENT_VERSION } from "../components/Agreement.jsx";
 
 const KINDS = [
   { id: "degree", label: "Degree or diploma in psychology" },
@@ -30,6 +31,7 @@ export default function Apply({ user, previous, onSubmitted, onSignOut }) {
     languages: previous?.languages?.length ? previous.languages : ["en"],
     hoursPerWeek: previous?.hoursPerWeek || 3,
     honest: false,
+    agree: false,
   });
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -56,7 +58,9 @@ export default function Apply({ user, previous, onSubmitted, onSignOut }) {
     if (!file) return setErr(t("Upload your certificate."));
     if (!f.languages.length) return setErr(t("Pick at least one language you can chat in."));
     if (!f.honest) return setErr(t("Please confirm the certificate is yours and real."));
+    if (!f.agree) return setErr(t("Please read and accept the volunteer agreement."));
     const form = new FormData();
+    form.append("agreementVersion", AGREEMENT_VERSION);
     ["name", "phone", "city", "qualification", "qualificationTitle", "issuedBy", "about", "whyJoin", "hoursPerWeek"].forEach((k) =>
       form.append(k, f[k])
     );
@@ -174,6 +178,11 @@ export default function Apply({ user, previous, onSubmitted, onSignOut }) {
             <label className="small" style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 18 }}>
               <input type="checkbox" checked={f.honest} onChange={set("honest")} style={{ marginTop: 3 }} />
               <span>{t("This certificate is mine and real. I understand Emovra may contact the issuer to check it.")}</span>
+            </label>
+            <Agreement />
+            <label className="small" style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 18 }}>
+              <input type="checkbox" checked={f.agree} onChange={set("agree")} style={{ marginTop: 3 }} />
+              <span>{t("I have read and accept the volunteer agreement.")}</span>
             </label>
             <button className="btn block" disabled={busy}>{busy ? t("Sending…") : t("Send application")}</button>
           </div>

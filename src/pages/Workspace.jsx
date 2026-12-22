@@ -6,6 +6,7 @@ import Points from "./Points.jsx";
 import Certificate from "./Certificate.jsx";
 import CheckinModal from "../components/CheckinModal.jsx";
 import ConductModal, { CONDUCT_RULES } from "../components/ConductModal.jsx";
+import AlertsGate from "../components/AlertsGate.jsx";
 import { alertsState, enableAlerts, chime, notifyNow } from "../alerts.js";
 import { SURFACE, LANG } from "../labels.js";
 import { useLang, translate, LangToggle } from "../i18n.jsx";
@@ -58,7 +59,6 @@ export default function Workspace({ user, role, onSignOut }) {
   const [notice, setNotice] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [me, setMe] = useState(null);
-  const [alerts, setAlerts] = useState(alertsState());
   const [checkin, setCheckin] = useState(false);
   const [conduct, setConduct] = useState(false);
   const { t } = useLang();
@@ -73,9 +73,9 @@ export default function Workspace({ user, role, onSignOut }) {
   const load = useCallback(async () => {
     try {
       const [q, m] = await Promise.all([api("/volunteer/queue"), api("/volunteer/mine")]);
-      // Alert for tickets that weren't there last time, only while on shift.
+      // Alert for tickets that weren't there last time, on shift or not.
       const ids = new Set(q.open.map((t) => t._id));
-      if (seen.current && meRef.current?.onShift) {
+      if (seen.current) {
         const fresh = q.open.filter((t) => !seen.current.has(t._id));
         if (fresh.length) {
           const red = fresh.some((t) => t.riskLevel === "RED");
@@ -94,6 +94,12 @@ export default function Workspace({ user, role, onSignOut }) {
     }
   }, []);
 
+  // Already allowed: quietly re-register this device on every visit, so a
+  // changed or expired push address never silently stops the alerts.
+  useEffect(() => {
+    if (alertsState() === "granted") enableAlerts().then(() => loadMe()).catch(() => {});
+  }, [loadMe]);
+
   useEffect(() => {
     load();
     loadMe();
@@ -108,30 +114,13 @@ export default function Workspace({ user, role, onSignOut }) {
       await api("/volunteer/shift", { method: "POST", body: { on } });
       setMe((m) => ({ ...m, onShift: on, shiftSince: on ? new Date().toISOString() : null }));
       load();
-      if (on && alerts === "default") {
-        const r = await enableAlerts();
-        setAlerts(alertsState());
-        setNotice({ kind: "ok", text: t(r === "push" ? "You're on shift. Alerts will reach you even with this site closed." : "You're on shift. Keep this tab open to hear new tickets.") });
-      } else {
-        setNotice({ kind: "ok", text: t(on ? "You're on shift. New tickets will chime." : "You're off shift. Thank you.") });
-      }
+      setNotice({ kind: "ok", text: t(on ? "You're on shift. New tickets will chime." : "You're off shift. You'll still get alerts for new tickets.") });
     } catch (e) {
       setNotice({ kind: "err", text: e.message });
     }
   }
 
-  async function turnOnAlerts() {
-    const r = await enableAlerts();
-    setAlerts(alertsState());
-    setNotice({
-      kind: r === "push" || r === "tab" ? "ok" : "err",
-      text: t(
-        r === "push" ? "Alerts are on, even when this site is closed (while you're on shift)."
-        : r === "tab" ? "Alerts are on while this site is open in a tab."
-        : r === "denied" ? "Your browser blocked notifications. Allow them for this site in the browser settings."
-        : "This browser can't show notifications. New tickets will still chime while the tab is open."),
-    });
-  }
+
 
   const afterHardOne = (t) => t.origin === "student" || t.riskLevel === "RED";
 
@@ -200,6 +189,11 @@ export default function Workspace({ user, role, onSignOut }) {
     } finally {
       setBusyId(null);
     }
+  }
+
+  // Alerts are required for volunteers (admins get emails instead).
+  if (me && role !== "admin" && me.pushReady && (alertsState() !== "granted" || !me.alertsOn)) {
+    return <AlertsGate onDone={loadMe} onSignOut={onSignOut} />;
   }
 
   const chatTicket = chatId && mine.find((t) => t._id === chatId);
@@ -272,9 +266,6 @@ export default function Workspace({ user, role, onSignOut }) {
                 <p className="muted" style={{ margin: "6px 0 0" }}>{t("Students waiting for someone. Urgent ones are at the top. This list refreshes by itself.")}</p>
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {alerts !== "granted" && alerts !== "unsupported" && (
-                  <button className="btn peach small" onClick={turnOnAlerts}>{t("🔔 Turn on alerts")}</button>
-                )}
                 <button className="btn ghost small" onClick={load}>{t("Refresh")}</button>
               </div>
             </div>
@@ -294,12 +285,6 @@ export default function Workspace({ user, role, onSignOut }) {
               <div className="alert info banner">
                 <span><b>{t("One step before your first ticket:")}</b> {t("a 10-minute training and quiz.")}</span>
                 <button className="btn small" onClick={() => setTab("training")}>{t("Start training")}</button>
-              </div>
-            )}
-            {me && !me.onShift && !me.trainingNeeded && !me.conductNeeded && !me.paused && (
-              <div className="alert info banner">
-                <span>{t("You're off shift, so new tickets won't alert you.")}</span>
-                <button className="btn small" onClick={toggleShift}>{t("Go on shift")}</button>
               </div>
             )}
             <div className="stats">
