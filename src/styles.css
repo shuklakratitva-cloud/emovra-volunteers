@@ -318,3 +318,7 @@ h1, h2, h3 { margin: 0; }
 .agreement summary { cursor: pointer; font-weight: 600; color: var(--deep, #3A5230); }
 .agreement ol { margin: 10px 0 4px; padding-left: 20px; line-height: 1.55; }
 .agreement li { margin-bottom: 6px; }
+
+/* Note one volunteer leaves for the next */
+.handover { margin: 10px 14px 0; padding: 10px 14px; border-radius: 12px; background: var(--butter); font-size: 14px; }
+.handover p { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
