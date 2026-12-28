@@ -6,6 +6,7 @@ import Points from "./Points.jsx";
 import Certificate from "./Certificate.jsx";
 import CheckinModal from "../components/CheckinModal.jsx";
 import ConductModal, { CONDUCT_RULES } from "../components/ConductModal.jsx";
+import HandoverModal from "../components/HandoverModal.jsx";
 import AlertsGate from "../components/AlertsGate.jsx";
 import { alertsState, enableAlerts, chime, notifyNow } from "../alerts.js";
 import { SURFACE, LANG } from "../labels.js";
@@ -20,7 +21,7 @@ function ago(date) {
 }
 
 /** mm:ss left until dueAt, or how late it is. Re-renders every second. */
-function Countdown({ dueAt }) {
+function Countdown({ dueAt, waitingOn }) {
   const [, tick] = useState(0);
   const { t: tr } = useLang();
   useEffect(() => {
@@ -28,6 +29,8 @@ function Countdown({ dueAt }) {
     return () => clearInterval(id);
   }, []);
   if (!dueAt) return null;
+  // The student has the next word: nothing for the volunteer to hurry about.
+  if (waitingOn === "student") return <span className="timer">{tr("waiting for their reply")}</span>;
   const ms = new Date(dueAt).getTime() - Date.now();
   const late = ms < 0;
   const t = Math.abs(Math.round(ms / 1000));
@@ -61,6 +64,8 @@ export default function Workspace({ user, role, onSignOut }) {
   const [me, setMe] = useState(null);
   const [checkin, setCheckin] = useState(false);
   const [conduct, setConduct] = useState(false);
+  const [handing, setHanding] = useState(null); // chat being handed back
+  const [handErr, setHandErr] = useState("");
   const { t } = useLang();
   const seen = useRef(null); // ticket ids already in the queue, so only new ones alert
   const meRef = useRef(null);
@@ -159,16 +164,26 @@ export default function Workspace({ user, role, onSignOut }) {
     }
   }
 
-  async function handBack(t) {
+  // A chat gets the note first; a flagged check-in has nothing to hand over.
+  function askHandBack(t) {
+    setHandErr("");
+    if (t.origin === "student") setHanding(t);
+    else handBack(t);
+  }
+
+  async function handBack(t, note = "") {
     setBusyId(t._id);
     try {
-      await api(`/volunteer/tickets/${t._id}/handback`, { method: "POST" });
+      await api(`/volunteer/tickets/${t._id}/handback`, { method: "POST", body: { note } });
+      setHanding(null);
       setNotice({ kind: "ok", text: translate("Handed back to the queue. That's always okay.") });
       if (chatId === t._id) setChatId(null);
       if (afterHardOne(t)) setCheckin(true);
       load();
     } catch (e) {
-      setNotice({ kind: "err", text: e.message });
+      // 422 = the safety filter stopped the note; keep it open to be edited.
+      if (e.status === 422) setHandErr(e.message);
+      else { setHanding(null); setNotice({ kind: "err", text: e.message }); load(); }
     } finally {
       setBusyId(null);
     }
@@ -179,7 +194,9 @@ export default function Workspace({ user, role, onSignOut }) {
     setBusyId(t._id);
     try {
       const r = await api(`/volunteer/tickets/${t._id}/send`, { method: "POST", body: { templateKey } });
-      setNotice({ kind: "ok", text: r.inWindow ? translate("Sent in time. +{n} points.", { n: r.points }) : translate("Sent. It was after the time window, so no points, but it still reached them.") });
+      setNotice(r.delivered === false
+        ? { kind: "info", text: translate("Closed. This student wasn't signed in, so there was nowhere to send it.") + (r.points ? " " + translate("+{n} points.", { n: r.points }) : "") }
+        : { kind: "ok", text: r.inWindow ? translate("Sent in time. +{n} points. They'll see it when they open Emovra.", { n: r.points }) : translate("Sent. They'll see it when they open Emovra. It was after the time window, so no points.") });
       if (chatId === t._id) setChatId(null);
       if (afterHardOne(t)) setCheckin(true);
       load();
@@ -252,7 +269,7 @@ export default function Workspace({ user, role, onSignOut }) {
             templates={templates}
             busy={busyId === chatTicket._id}
             onBack={() => setChatId(null)}
-            onHandBack={() => handBack(chatTicket)}
+            onHandBack={() => askHandBack(chatTicket)}
             onSend={(key) => send(chatTicket, key)}
             onEscalated={() => { setChatId(null); setNotice({ kind: "ok", text: t("Passed to the Emovra team. Thank you for flagging it.") }); setCheckin(true); load(); }}
             Countdown={Countdown}
@@ -342,7 +359,7 @@ export default function Workspace({ user, role, onSignOut }) {
             <div className="tickets">
               {active.map((t) => (
                 <MyTicket key={t._id} t={t} templates={templates} busy={busyId === t._id}
-                  onChat={() => setChatId(t._id)} onHandBack={() => handBack(t)} onSend={(k) => send(t, k)} />
+                  onChat={() => setChatId(t._id)} onHandBack={() => askHandBack(t)} onSend={(k) => send(t, k)} />
               ))}
             </div>
             {done.length > 0 && (
@@ -382,6 +399,10 @@ export default function Workspace({ user, role, onSignOut }) {
             }}
           />
         )}
+        {handing && (
+          <HandoverModal busy={busyId === handing._id} error={handErr} onEdit={() => setHandErr("")}
+            onCancel={() => setHanding(null)} onConfirm={(note) => handBack(handing, note)} />
+        )}
         {checkin && (
           <CheckinModal
             onDone={(f) => {
@@ -405,7 +426,7 @@ function MyTicket({ t, templates, busy, onChat, onHandBack, onSend }) {
         <div className="meta">
           <Level level={t.riskLevel} />
           <span className="tag plain">{tr(LANG[t.lang] || t.lang)}</span>
-          <Countdown dueAt={t.dueAt} />
+          <Countdown dueAt={t.dueAt} waitingOn={t.waitingOn} />
         </div>
         <div className="what">{tr(SURFACE[t.surface] || "Flagged by the app")}</div>
         {t.origin === "student" && (

@@ -133,7 +133,7 @@ export default function Chat({ ticket, templates, busy, onBack, onHandBack, onSe
           <b>{t("A student")}</b>
           <Level level={ticket.riskLevel} />
           <span className="tag plain">{t(LANG[ticket.lang] || ticket.lang)}</span>
-          <Countdown dueAt={ticket.dueAt} />
+          <Countdown dueAt={ticket.dueAt} waitingOn={ticket.waitingOn} />
         </div>
         {!closed && (
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -147,6 +147,13 @@ export default function Chat({ ticket, templates, busy, onBack, onHandBack, onSe
       <div style={{ display: "flex", flexDirection: "column", minHeight: 0 }}>
         {data?.flagged && (
           <div className="flag">{t("⚠ They used crisis words. Share Tele-MANAS 14416 / Kiran 1800-599-0019 and press “Pass to the team”.")}</div>
+        )}
+        {data?.handover?.length > 0 && (
+          <div className="handover">
+            <b>{t("Note from the last volunteer")}</b>
+            {data.handover.map((n) => <p key={n._id}>{n.text}</p>)}
+            <span className="small muted">{t("The student can't see this.")}</span>
+          </div>
         )}
         <div className="chat-body" ref={bodyRef} style={{ flex: 1 }}>
           {!data && <p className="muted small">{t("Loading conversation…")}</p>}
